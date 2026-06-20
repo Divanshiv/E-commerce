@@ -19,7 +19,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <Link to="/" className="flex-shrink-0">
-            <img src="/logo.svg" alt="Kalaah Studio" className="h-9 w-auto" />
+            <img src="/logo.png" alt="Kalaah Studio" className="h-9 w-auto" />
           </Link>
 
           {/* Search - Desktop */}
