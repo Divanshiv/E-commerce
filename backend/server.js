@@ -18,6 +18,7 @@ import userRoutes from './src/routes/user.routes.js';
 import paymentRoutes from './src/routes/payment.routes.js';
 import adminRoutes from './src/routes/admin.routes.js';
 import categoryRoutes from './src/routes/category.routes.js';
+import chatRoutes from './src/routes/chat.routes.js';
 
 // Import middleware
 import { errorHandler } from './src/middleware/errorHandler.js';
@@ -67,6 +68,7 @@ app.use('/api/user', userRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/chat', chatRoutes);
 
 // Health check
 const startTime = Date.now();
