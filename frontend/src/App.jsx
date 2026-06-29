@@ -9,6 +9,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import CartDrawer from './components/CartDrawer';
+import ChatBot from './components/ChatBot';
 
 // Lazy-loaded pages
 const Home = lazy(() => import('./pages/Home'));
@@ -174,6 +175,7 @@ function App() {
             </main>
             {!isAdminRoute && <Footer />}
             {!isAdminRoute && <CartDrawer />}
+            {!isAdminRoute && <ChatBot />}
           </div>
         </WishlistProvider>
       </CartProvider>
