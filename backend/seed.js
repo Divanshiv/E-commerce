@@ -379,13 +379,53 @@ async function seed() {
     const createdBrands = await Brand.insertMany(brands);
     console.log(`✅ Created ${createdBrands.length} brands`);
 
+    // Supplemental images by category — gives each product 3 images total
+    const supplementByCategory = {
+      'men-tshirts': [
+        'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=600&q=80',
+        'https://images.unsplash.com/photo-1562157873-818bc0726f68?w=600&q=80',
+        'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=600&q=80',
+        'https://images.unsplash.com/photo-1593030761757-71fae45fa0e7?w=600&q=80',
+      ],
+      'women-tshirts': [
+        'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=600&q=80',
+        'https://images.unsplash.com/photo-1485968579580-b6d095142e6e?w=600&q=80',
+        'https://images.unsplash.com/photo-1590330297626-d7aff25a0431?w=600&q=80',
+        'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=600&q=80',
+      ],
+      hoodies: [
+        'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=600&q=80',
+        'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=600&q=80',
+        'https://images.unsplash.com/photo-1509942774463-acf339cf87d5?w=600&q=80',
+        'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80',
+      ],
+      joggers: [
+        'https://images.unsplash.com/photo-1519058082700-08a0b56da9b4?w=600&q=80',
+        'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&q=80',
+        'https://images.unsplash.com/photo-1606107557195-0e29a4b5b4aa?w=600&q=80',
+        'https://images.unsplash.com/photo-1593508512255-86ab42a8e620?w=600&q=80',
+      ],
+      accessories: [
+        'https://images.unsplash.com/photo-1588850561407-ed78c282e89b?w=600&q=80',
+        'https://images.unsplash.com/photo-1504639725590-34d0984388bd?w=600&q=80',
+        'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=600&q=80',
+        'https://images.unsplash.com/photo-1624222247344-550fb60fe8ff?w=600&q=80',
+      ],
+    };
+
     // Attach brand + slug to products
-    const productsWithMeta = allProducts.map((p) => ({
-      ...p,
-      slug: p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.floor(Math.random() * 9000 + 1000),
-      brand: createdBrands[p.brandIndex]._id,
-      brandIndex: undefined
-    }));
+    const productsWithMeta = allProducts.map((p) => {
+      const pool = supplementByCategory[p.category] || [];
+      const shuffled = [...pool].sort(() => Math.random() - 0.5);
+      const extras = shuffled.slice(0, 2).map(url => ({ url }));
+      return {
+        ...p,
+        images: [...p.images, ...extras],
+        slug: p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.floor(Math.random() * 9000 + 1000),
+        brand: createdBrands[p.brandIndex]._id,
+        brandIndex: undefined,
+      };
+    });
 
     const createdProducts = await Product.insertMany(productsWithMeta);
     console.log(`✅ Created ${createdProducts.length} products`);
