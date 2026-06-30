@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Plus, Edit2, Trash2, X, Search, Filter } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Search, Filter, ChevronUp, ChevronDown } from 'lucide-react';
 import api from '../../lib/api';
 import toast from 'react-hot-toast';
 
@@ -112,6 +112,36 @@ export default function AdminProducts() {
     const newSizes = [...formData.sizes];
     newSizes[index] = { ...newSizes[index], [field]: value };
     setFormData({ ...formData, sizes: newSizes });
+  };
+
+  // ── Image helpers ──────────────────────────────────────────────────────
+  const addImage = () => {
+    setFormData({
+      ...formData,
+      images: [...formData.images, { url: '' }],
+    });
+  };
+
+  const updateImage = (index, value) => {
+    const newImages = [...formData.images];
+    newImages[index] = { ...newImages[index], url: value };
+    setFormData({ ...formData, images: newImages });
+  };
+
+  const removeImage = index => {
+    if (formData.images.length <= 1) return;
+    setFormData({
+      ...formData,
+      images: formData.images.filter((_, i) => i !== index),
+    });
+  };
+
+  const moveImage = (index, direction) => {
+    const newImages = [...formData.images];
+    const target = index + direction;
+    if (target < 0 || target >= newImages.length) return;
+    [newImages[index], newImages[target]] = [newImages[target], newImages[index]];
+    setFormData({ ...formData, images: newImages });
   };
 
   if (loading) {
@@ -337,14 +367,70 @@ export default function AdminProducts() {
                 </select>
               </div>
               <div>
-                <label className="text-sm font-medium block mb-1">Image URL</label>
-                <input
-                  type="url"
-                  value={formData.images[0]?.url}
-                  onChange={e => setFormData({ ...formData, images: [{ url: e.target.value }] })}
-                  placeholder="https://..."
-                  className="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-red-500 outline-none"
-                />
+                <label className="text-sm font-medium block mb-2">Product Images</label>
+                <div className="space-y-3">
+                  {formData.images.map((img, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <div className="w-14 h-14 rounded-lg border border-gray-200 overflow-hidden flex-shrink-0 bg-gray-50">
+                        {img.url ? (
+                          <img
+                            src={img.url}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            onError={e => { e.target.style.display = 'none'; }}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-gray-300">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                              <circle cx="8.5" cy="8.5" r="1.5"/>
+                              <polyline points="21 15 16 10 5 21"/>
+                            </svg>
+                          </div>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={img.url}
+                        onChange={e => updateImage(i, e.target.value)}
+                        placeholder="https://..."
+                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-500 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => moveImage(i, -1)}
+                        disabled={i === 0}
+                        className="p-1.5 text-gray-400 hover:text-gray-600 disabled:opacity-20 disabled:cursor-not-allowed"
+                      >
+                        <ChevronUp size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveImage(i, 1)}
+                        disabled={i === formData.images.length - 1}
+                        className="p-1.5 text-gray-400 hover:text-gray-600 disabled:opacity-20 disabled:cursor-not-allowed"
+                      >
+                        <ChevronDown size={16} />
+                      </button>
+                      {formData.images.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeImage(i)}
+                          className="p-1.5 text-red-400 hover:text-red-600"
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={addImage}
+                    className="text-sm text-red-600 font-medium hover:text-red-700"
+                  >
+                    + Add Image
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="text-sm font-medium block mb-2">Sizes & Stock</label>
