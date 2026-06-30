@@ -301,6 +301,30 @@ export const deleteProduct = async (req, res, next) => {
   }
 };
 
+// Admin: Delete a single product image by index
+export const deleteProductImage = async (req, res, next) => {
+  try {
+    const { id, imageId } = req.params;
+    const product = await Product.findById(id);
+
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    const imageIndex = product.images.findIndex(img => img._id.toString() === imageId);
+    if (imageIndex === -1) {
+      return res.status(404).json({ success: false, message: 'Image not found' });
+    }
+
+    product.images.splice(imageIndex, 1);
+    await product.save();
+
+    res.json({ success: true, data: { product } });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Admin: Upload product images
 export const uploadProductImages = async (req, res, next) => {
   try {

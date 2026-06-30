@@ -3,7 +3,7 @@ import multer from 'multer';
 import { verifyToken, requireAdmin } from '../middleware/auth.js';
 import {
   getAdminProducts, createProduct, updateProduct, deleteProduct,
-  uploadProductImages, getInventoryStats, bulkUpdateStock,
+  uploadProductImages, deleteProductImage, getInventoryStats, bulkUpdateStock,
 } from '../controllers/product.controller.js';
 import { getAdminBrands, createBrand, updateBrand, deleteBrand } from '../controllers/brand.controller.js';
 import {
@@ -82,6 +82,7 @@ router.post('/products', createProduct);
 router.put('/products/:id', updateProduct);
 router.delete('/products/:id', deleteProduct);
 router.post('/products/:id/images', upload.array('images', 5), uploadProductImages);
+router.delete('/products/:id/images/:imageId', deleteProductImage);
 
 // ─── Inventory ───────────────────────────────────────────────────────────────
 router.get('/inventory/stats', getInventoryStats);
