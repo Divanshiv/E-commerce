@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { Heart, Star, Minus, Plus, Truck, Shield, RotateCcw } from 'lucide-react';
 import { useCart } from '../context/CartContext';
@@ -18,6 +18,15 @@ export default function ProductDetail() {
   const [quantity, setQuantity] = useState(1);
   const [selectedImage, setSelectedImage] = useState(0);
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const [mousePos, setMousePos] = useState({ x: 50, y: 50 });
+  const [isMagnifying, setIsMagnifying] = useState(false);
+
+  const handleMouseMove = useCallback(e => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    setMousePos({ x, y });
+  }, []);
 
   useEffect(() => {
     fetchProduct();
@@ -60,6 +69,20 @@ export default function ProductDetail() {
     ? Math.round((1 - product.salePrice / product.price) * 100)
     : 0;
 
+  const imgStyle = `
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .gallery-img { animation: fadeIn 0.3s ease-out; }
+    .magnifier-lens {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background-repeat: no-repeat;
+      background-size: 250%;
+      cursor: crosshair;
+      image-rendering: auto;
+    }
+  `;
+
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-8">
@@ -91,16 +114,32 @@ export default function ProductDetail() {
 
   return (
     <div className="min-h-screen bg-white">
+      <style>{imgStyle}</style>
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="grid md:grid-cols-2 gap-8 lg:gap-12">
           {/* Images */}
           <div>
-            <div className="aspect-square bg-gray-100 rounded-xl overflow-hidden mb-4">
+            <div
+              className="aspect-square bg-gray-100 rounded-xl overflow-hidden mb-4 relative"
+              onMouseEnter={() => setIsMagnifying(true)}
+              onMouseLeave={() => setIsMagnifying(false)}
+              onMouseMove={isMagnifying ? handleMouseMove : undefined}
+            >
               <img
+                key={selectedImage}
                 src={images[selectedImage]?.url}
                 alt={product.name}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover gallery-img ${isMagnifying ? 'opacity-0' : ''}`}
               />
+              {isMagnifying && (
+                <div
+                  className="magnifier-lens"
+                  style={{
+                    backgroundImage: `url(${images[selectedImage]?.url})`,
+                    backgroundPosition: `${mousePos.x}% ${mousePos.y}%`,
+                  }}
+                />
+              )}
             </div>
             {images.length > 1 && (
               <div className="flex gap-3">
@@ -108,8 +147,10 @@ export default function ProductDetail() {
                   <button
                     key={i}
                     onClick={() => setSelectedImage(i)}
-                    className={`w-20 h-20 rounded-lg overflow-hidden border-2 ${
-                      selectedImage === i ? 'border-red-600' : 'border-transparent'
+                    className={`w-20 h-20 rounded-lg overflow-hidden border-2 transition-all duration-200 ${
+                      selectedImage === i
+                        ? 'border-red-600 ring-1 ring-red-600'
+                        : 'border-gray-200 hover:border-gray-400 hover:scale-105'
                     }`}
                   >
                     <img src={img.url} alt="" className="w-full h-full object-cover" />
