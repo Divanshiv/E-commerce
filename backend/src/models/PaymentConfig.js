@@ -22,8 +22,9 @@ const paymentConfigSchema = new mongoose.Schema(
     },
     allowedMethods: {
       type: [String],
-      default: ['card', 'google_pay', 'phonepe', 'paytm_wallet', 'cod'],
-      enum: ['card', 'google_pay', 'phonepe', 'upi', 'paytm_wallet', 'cod'],
+      default: ['cod', 'upi', 'razorpay', 'card'],
+      // Legacy keys remain allowed so existing DB documents keep validating.
+      enum: ['cod', 'upi', 'razorpay', 'card', 'google_pay', 'phonepe', 'paytm_wallet'],
     },
     googlePayTestId: {
       type: String,

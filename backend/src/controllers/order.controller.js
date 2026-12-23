@@ -1,17 +1,18 @@
 import Order from '../models/Order.js';
-import Cart from '../models/Cart.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
 import {
-  createNewOrderNotification,
-  createOrderStatusNotification,
-} from './notification.controller.js';
+  buildOrderForMethod,
+  confirmOnlineOrder,
+  finalizePaidOrder,
+  httpError,
+} from '../services/checkout.js';
+import { createOrderStatusNotification } from './notification.controller.js';
 
 // Get user orders
 export const getOrders = async (req, res, next) => {
   try {
     const orders = await Order.find({ user: req.user._id }).sort('-createdAt');
-
     res.json({ success: true, data: { orders } });
   } catch (error) {
     next(error);
@@ -36,66 +37,36 @@ export const getOrder = async (req, res, next) => {
   }
 };
 
-// Create order
+// STEP 1: Create order first from cart (COD, UPI, Razorpay, Card).
+// Cart/stock/coupon are finalized only when payment is confirmed (or immediately for COD).
 export const createOrder = async (req, res, next) => {
   try {
     const { address, paymentMethod } = req.body;
-
-    // Get user's cart
-    const cart = await Cart.findOne({ userId: req.user._id }).populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Cart is empty' });
-    }
-
-    // Calculate totals
-    const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discount = cart.couponApplied?.discountAmount || 0;
-
-    // Shipping charges (free above ₹999)
-    const shippingCharges = subtotal - discount >= 999 ? 0 : 49;
-
-    const total = subtotal - discount + shippingCharges;
-
-    // Create order items with product details
-    const orderItems = cart.items.map(item => ({
-      product: item.product._id,
-      name: item.product.name,
-      image: item.product.images?.[0]?.url || '',
-      size: item.size,
-      quantity: item.quantity,
-      price: item.price,
-    }));
-
-    // Create order
-    const order = new Order({
-      user: req.user._id,
-      items: orderItems,
-      subtotal,
-      discount,
-      shippingCharges,
-      total,
-      couponApplied: cart.couponApplied?.code,
+    const result = await buildOrderForMethod({
+      user: req.user,
       address,
-      payment: {
-        method: paymentMethod === 'cod' ? 'cod' : 'razorpay',
-        paymentMethod: paymentMethod === 'cod' ? null : paymentMethod || 'card',
-        status: 'pending',
-      },
+      method: paymentMethod,
     });
+    res.status(201).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
 
-    await order.save();
+// STEP 2: Verify and complete payment for an existing pending order.
+export const verifyOrderPayment = async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) throw httpError('Order not found', 404);
 
-    // Trigger notification (non-blocking)
-    const orderUser = await User.findById(req.user._id);
-    createNewOrderNotification(order, orderUser);
-
-    // Clear cart
-    cart.items = [];
-    cart.couponApplied = null;
-    await cart.save();
-
-    res.status(201).json({ success: true, data: { order } });
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const result = await confirmOnlineOrder({
+      order,
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    });
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }
@@ -144,7 +115,6 @@ export const updateOrderStatus = async (req, res, next) => {
     const { status, trackingNumber } = req.body;
 
     const order = await Order.findById(req.params.id);
-
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
@@ -155,7 +125,6 @@ export const updateOrderStatus = async (req, res, next) => {
     order.status = status;
     if (trackingNumber) order.trackingNumber = trackingNumber;
 
-    // Auto-add tracking update on status change
     if (status !== previousStatus) {
       order.trackingUpdates.push({
         status,
@@ -166,7 +135,6 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     await order.save();
-
     createOrderStatusNotification(order, previousStatus);
 
     res.json({ success: true, data: { order } });
@@ -274,19 +242,16 @@ export const getDashboardStats = async (_req, res, next) => {
           .limit(5),
       ]);
 
-    // Calculate total revenue
     const revenueData = await Order.aggregate([
       { $match: { 'payment.status': 'paid' } },
       { $group: { _id: null, total: { $sum: '$total' } } },
     ]);
     const totalRevenue = revenueData[0]?.total || 0;
 
-    // Orders by status
     const ordersByStatus = await Order.aggregate([
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]);
 
-    // Monthly orders
     const monthlyOrders = await Order.aggregate([
       {
         $group: {

@@ -3,7 +3,6 @@ import {
   Save,
   CreditCard,
   Smartphone,
-  Wallet,
   Eye,
   EyeOff,
   CheckCircle,
@@ -17,46 +16,28 @@ import toast from 'react-hot-toast';
 
 const METHODS = [
   {
+    key: 'razorpay',
+    label: 'Razorpay Checkout',
+    icon: Shield,
+    color: 'text-indigo-600',
+    bg: 'bg-indigo-100',
+    desc: 'All payment methods supported by Razorpay',
+  },
+  {
+    key: 'upi',
+    label: 'UPI',
+    icon: Smartphone,
+    color: 'text-green-600',
+    bg: 'bg-green-100',
+    desc: 'Google Pay, PhonePe, Paytm & all UPI apps',
+  },
+  {
     key: 'card',
     label: 'Credit / Debit Cards',
     icon: CreditCard,
     color: 'text-blue-600',
     bg: 'bg-blue-100',
     desc: 'Visa, Mastercard, Rupay & more',
-  },
-  {
-    key: 'google_pay',
-    label: 'Google Pay',
-    icon: Smartphone,
-    color: 'text-green-600',
-    bg: 'bg-green-100',
-    desc: 'Pay using Google Pay UPI',
-    testField: {
-      label: 'Test UPI ID',
-      configKey: 'googlePayTestId',
-      placeholder: 'success@razorpay',
-    },
-  },
-  {
-    key: 'phonepe',
-    label: 'PhonePe',
-    icon: Smartphone,
-    color: 'text-purple-600',
-    bg: 'bg-purple-100',
-    desc: 'Pay using PhonePe UPI',
-    testField: {
-      label: 'Test UPI ID',
-      configKey: 'phonePeTestId',
-      placeholder: 'success@razorpay',
-    },
-  },
-  {
-    key: 'paytm_wallet',
-    label: 'Paytm Wallet',
-    icon: Wallet,
-    color: 'text-blue-500',
-    bg: 'bg-blue-50',
-    desc: 'Pay using Paytm balance, UPI & cards',
   },
 ];
 
@@ -112,7 +93,7 @@ export default function AdminSettings() {
     currency: 'INR',
     codEnabled: true,
     codCharges: 30,
-    allowedMethods: ['card', 'google_pay', 'phonepe', 'paytm_wallet', 'cod'],
+    allowedMethods: ['cod', 'upi', 'razorpay', 'card'],
     googlePayTestId: 'success@razorpay',
     phonePeTestId: 'success@razorpay',
   });

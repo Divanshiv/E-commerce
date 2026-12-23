@@ -1,108 +1,35 @@
 import crypto from 'crypto';
-import razorpay from '../config/razorpay.js';
 import Order from '../models/Order.js';
-import Cart from '../models/Cart.js';
-import Product from '../models/Product.js';
-import Coupon from '../models/Coupon.js';
 import PaymentConfig from '../models/PaymentConfig.js';
+import {
+  buildOrderForMethod,
+  confirmOnlineOrder,
+  finalizePaidOrder,
+  httpError,
+  loadPaymentConfig,
+  normalizeAllowedMethods,
+} from '../services/checkout.js';
 
-// ─── Helpers ───────────────────────────────────────────────────────────────-
-
-function formatPrice(price) {
-  return Math.round(price * 100); // to paisaa
-}
-
-// Loads the singleton PaymentConfig from DB, falls back to env defaults
-async function loadPaymentConfig() {
-  let config = await PaymentConfig.findOne();
-  if (!config) {
-    config = await PaymentConfig.create({
-      razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
-      currency: 'INR',
-      codEnabled: true,
-      codCharges: 30,
-    });
-  }
-  return config;
-}
-
-/**
- * Validates stock availability for every item in the cart.
- * Throws with a descriptive message if any item is out of stock.
- */
-async function validateStock(cartItems) {
-  const errors = [];
-  for (const item of cartItems) {
-    const product = await Product.findById(item.product._id || item.product);
-    if (!product) {
-      errors.push(`${item.name || 'Product'} not found`);
-      continue;
-    }
-    const sizeObj = product.sizes.find(s => s.name === item.size);
-    if (!sizeObj) {
-      errors.push(`${product.name} — size "${item.size}" not available`);
-    } else if (sizeObj.stock < item.quantity) {
-      errors.push(
-        `${product.name} (${item.size}) — only ${sizeObj.stock} left, requested ${item.quantity}`,
-      );
-    }
-  }
-  if (errors.length > 0) {
-    throw new Error('Stock unavailable: ' + errors.join('; '));
-  }
-}
-
-/**
- * Decrements stock for each order item.
- */
-async function decrementStock(orderItems) {
-  for (const item of orderItems) {
-    await Product.updateOne(
-      { _id: item.product, 'sizes.name': item.size },
-      { $inc: { 'sizes.$.stock': -item.quantity } },
-    );
-  }
-}
-
-/**
- * Increments coupon usage if a coupon was applied.
- */
-async function incrementCouponUsage(couponCode) {
-  if (couponCode) {
-    await Coupon.updateOne({ code: couponCode }, { $inc: { usedCount: 1 } });
-  }
-}
-
-async function clearUserCart(userId) {
-  await Cart.findOneAndUpdate({ userId }, { items: [], couponApplied: null });
-}
-
-// ─── Public: Payment Config ─────────────────────────────────────────────────
-
-/**
- * Public endpoint — returns only non-sensitive payment config
- * (allowed methods, COD settings). Safe to call from checkout page.
- */
-export const getPublicPaymentConfig = async (_req, res, _next) => {
+// Public: non-sensitive payment config (four supported methods)
+export const getPublicPaymentConfig = async (_req, res, next) => {
   try {
     const config = await loadPaymentConfig();
     res.json({
       success: true,
       data: {
-        allowedMethods: config.allowedMethods,
-        codEnabled: config.codEnabled,
+        allowedMethods: normalizeAllowedMethods(config),
+        codEnabled: config.codEnabled !== false,
         codCharges: config.codCharges,
-        currency: config.currency,
-        razorpayKeyId: config.razorpayKeyId || '',
+        currency: config.currency || 'INR',
+        razorpayKeyId: config.razorpayKeyId || process.env.RAZORPAY_KEY_ID || '',
       },
     });
   } catch (error) {
-    _next(error);
+    next(error);
   }
 };
 
-// ─── Admin: Payment Config ──────────────────────────────────────────────────
-
+// Admin: full config
 export const getPaymentConfig = async (_req, res, next) => {
   try {
     const config = await loadPaymentConfig();
@@ -129,13 +56,9 @@ export const updatePaymentConfig = async (req, res, next) => {
       'testCardType',
     ];
     let config = await PaymentConfig.findOne();
-    if (!config) {
-      config = new PaymentConfig();
-    }
+    if (!config) config = new PaymentConfig();
     allowedFields.forEach(field => {
-      if (req.body[field] !== undefined) {
-        config[field] = req.body[field];
-      }
+      if (req.body[field] !== undefined) config[field] = req.body[field];
     });
     await config.save();
     res.json({ success: true, data: { config } });
@@ -144,273 +67,93 @@ export const updatePaymentConfig = async (req, res, next) => {
   }
 };
 
-// ─── Create Razorpay Order ──────────────────────────────────────────────────
-
+// Compatibility aliases: real checkout uses /api/orders + /api/orders/:id/pay.
 export const createRazorpayOrder = async (req, res, next) => {
   try {
-    const { address, couponCode, paymentMethod } = req.body;
-    // method = gateway ('razorpay'), paymentMethod = specific method ('card'|'upi'|'paytm_wallet')
-    const specificMethod = paymentMethod || 'card';
-
-    const cart = await Cart.findOne({ userId: req.user._id }).populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Cart is empty' });
-    }
-
-    // Validate stock before creating order
-    await validateStock(cart.items);
-
-    const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discount = cart.couponApplied?.discountAmount || 0;
-    const shippingCharges = subtotal - discount >= 999 ? 0 : 49;
-    const total = subtotal - discount + shippingCharges;
-
-    // Build receipt — truncated to 40 chars (Razorpay limit)
-    const receipt = `ord_${Date.now().toString(36)}`.slice(0, 40);
-
-    const razorpayOrder = await razorpay.orders.create({
-      amount: formatPrice(total),
-      currency: 'INR',
-      receipt,
-      notes: {
-        userId: req.user._id.toString(),
-        couponCode: couponCode || '',
-      },
+    const result = await buildOrderForMethod({
+      user: req.user,
+      address: req.body.address,
+      method: 'razorpay',
     });
-
-    const orderItems = cart.items.map(item => ({
-      product: item.product._id,
-      name: item.product.name,
-      image: item.product.images?.[0]?.url || '',
-      size: item.size,
-      quantity: item.quantity,
-      price: item.price,
-    }));
-
-    const order = new Order({
-      user: req.user._id,
-      items: orderItems,
-      subtotal,
-      discount,
-      shippingCharges,
-      total,
-      couponApplied: cart.couponApplied?.code,
-      address,
-      payment: {
-        method: 'razorpay',
-        paymentMethod: specificMethod,
-        razorpayOrderId: razorpayOrder.id,
-        status: 'pending',
-      },
-    });
-
-    await order.save();
-
     res.json({
       success: true,
       data: {
-        razorpayOrderId: razorpayOrder.id,
-        amount: formatPrice(total),
-        currency: 'INR',
-        order,
+        razorpayOrderId: result.razorpayOrderId,
+        amount: result.amount,
+        currency: result.currency,
+        keyId: result.keyId,
+        order: result.order,
       },
     });
   } catch (error) {
     next(error);
   }
 };
-
-// ─── Verify Razorpay Payment ────────────────────────────────────────────────
-
-export const verifyPayment = async (req, res, next) => {
-  try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-
-    const expected = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-
-    if (expected !== razorpay_signature) {
-      return res.status(400).json({ success: false, message: 'Invalid payment signature' });
-    }
-
-    const order = await Order.findOne({ 'payment.razorpayOrderId': razorpay_order_id });
-    if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
-    }
-
-    // Prevent double-verification
-    if (order.payment.status === 'paid') {
-      return res.json({ success: true, data: { order, alreadyVerified: true } });
-    }
-
-    order.payment.razorpayPaymentId = razorpay_payment_id;
-    order.payment.status = 'paid';
-    order.status = 'confirmed';
-    await order.save();
-
-    await decrementStock(order.items);
-    await incrementCouponUsage(order.couponApplied);
-    await clearUserCart(req.user._id);
-
-    res.json({ success: true, data: { order } });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// ─── Google Pay (UPI Intent) Order ──────────────────────────────────────────
 
 export const createGooglePayOrder = async (req, res, next) => {
   try {
-    const { address, couponCode } = req.body;
-
-    const cart = await Cart.findOne({ userId: req.user._id }).populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Cart is empty' });
-    }
-
-    await validateStock(cart.items);
-
-    const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discount = cart.couponApplied?.discountAmount || 0;
-    const shippingCharges = subtotal - discount >= 999 ? 0 : 49;
-    const total = subtotal - discount + shippingCharges;
-
-    const receipt = `gpay_${Date.now().toString(36)}`.slice(0, 40);
-
-    const razorpayOrder = await razorpay.orders.create({
-      amount: formatPrice(total),
-      currency: 'INR',
-      receipt,
-      notes: {
-        userId: req.user._id.toString(),
-        method: 'google_pay',
-        couponCode: couponCode || '',
-      },
+    const result = await buildOrderForMethod({
+      user: req.user,
+      address: req.body.address,
+      method: 'upi',
     });
-
-    const orderItems = cart.items.map(item => ({
-      product: item.product._id,
-      name: item.product.name,
-      image: item.product.images?.[0]?.url || '',
-      size: item.size,
-      quantity: item.quantity,
-      price: item.price,
-    }));
-
-    const order = new Order({
-      user: req.user._id,
-      items: orderItems,
-      subtotal,
-      discount,
-      shippingCharges,
-      total,
-      couponApplied: cart.couponApplied?.code,
-      address,
-      payment: {
-        method: 'google_pay',
-        paymentMethod: 'upi',
-        razorpayOrderId: razorpayOrder.id,
-        status: 'pending',
-      },
-    });
-
-    await order.save();
-
     res.json({
       success: true,
       data: {
-        razorpayOrderId: razorpayOrder.id,
-        amount: formatPrice(total),
-        currency: 'INR',
-        order,
+        razorpayOrderId: result.razorpayOrderId,
+        amount: result.amount,
+        currency: result.currency,
+        keyId: result.keyId,
+        order: result.order,
       },
     });
   } catch (error) {
     next(error);
   }
 };
-
-// ─── COD Order ──────────────────────────────────────────────────────────────
 
 export const createCODOrder = async (req, res, next) => {
   try {
-    const { address } = req.body;
-
-    const cart = await Cart.findOne({ userId: req.user._id }).populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Cart is empty' });
-    }
-
-    // Validate stock before creating order
-    await validateStock(cart.items);
-
-    const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discount = cart.couponApplied?.discountAmount || 0;
-    const shippingCharges = subtotal - discount >= 999 ? 0 : 49;
-    const total = subtotal - discount + shippingCharges;
-
-    const orderItems = cart.items.map(item => ({
-      product: item.product._id,
-      name: item.product.name,
-      image: item.product.images?.[0]?.url || '',
-      size: item.size,
-      quantity: item.quantity,
-      price: item.price,
-    }));
-
-    const order = new Order({
-      user: req.user._id,
-      items: orderItems,
-      subtotal,
-      discount,
-      shippingCharges,
-      total,
-      couponApplied: cart.couponApplied?.code,
-      address,
-      payment: {
-        method: 'cod',
-        paymentMethod: null,
-        status: 'pending',
-      },
-      status: 'confirmed', // COD orders are confirmed immediately
+    const result = await buildOrderForMethod({
+      user: req.user,
+      address: req.body.address,
+      method: 'cod',
     });
-
-    await order.save();
-
-    // Decrement stock & update coupon usage (COD confirmed on creation)
-    await decrementStock(orderItems);
-    await incrementCouponUsage(order.couponApplied);
-    await clearUserCart(req.user._id);
-
-    res.status(201).json({ success: true, data: { order } });
+    res.status(201).json({ success: true, data: { order: result.order } });
   } catch (error) {
     next(error);
   }
 };
 
-// ─── Razorpay Webhook ───────────────────────────────────────────────────────
+export const verifyPayment = async (req, res, next) => {
+  try {
+    const { razorpay_order_id } = req.body;
+    const order = await Order.findOne({
+      'payment.razorpayOrderId': razorpay_order_id,
+      user: req.user._id,
+    });
+    if (!order) throw httpError('Order not found', 404);
+    const result = await confirmOnlineOrder({ order, ...req.body });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
 
-export const handleWebhook = async (req, res, _next) => {
+// Razorpay webhook - independent confirmation path (fail closed, raw-body HMAC).
+export const handleWebhook = async (req, res) => {
   try {
     const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!secret) {
+      console.error('RAZORPAY_WEBHOOK_SECRET is not configured; rejecting webhook');
+      return res.status(500).json({ success: false, message: 'Webhook secret not configured' });
+    }
 
-    // Verify webhook signature if a secret is configured
-    if (secret) {
-      const receivedSignature = req.headers['x-razorpay-signature'];
-      const expected = crypto
-        .createHmac('sha256', secret)
-        .update(JSON.stringify(req.body))
-        .digest('hex');
-
-      if (receivedSignature !== expected) {
-        return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
-      }
+    const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
+    const received = Buffer.from(String(req.headers['x-razorpay-signature'] || ''), 'hex');
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest();
+    if (!rawBody || received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+      return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
     }
 
     const event = req.body.event;
@@ -418,18 +161,17 @@ export const handleWebhook = async (req, res, _next) => {
 
     switch (event) {
       case 'payment.captured': {
-        // Payment was successfully captured
         const paymentId = payload.payment?.entity?.id;
         const orderId = payload.payment?.entity?.order_id;
         if (orderId && paymentId) {
-          await Order.findOneAndUpdate(
-            { 'payment.razorpayOrderId': orderId },
-            {
-              'payment.razorpayPaymentId': paymentId,
-              'payment.status': 'paid',
-              status: 'confirmed',
-            },
-          );
+          const existing = await Order.findOne({ 'payment.razorpayOrderId': orderId });
+          if (existing) {
+            existing.payment.razorpayPaymentId = paymentId;
+            await existing.save();
+            await finalizePaidOrder(existing._id);
+          } else {
+            console.warn('Webhook payment.captured for unknown order:', orderId);
+          }
         }
         break;
       }
@@ -438,35 +180,30 @@ export const handleWebhook = async (req, res, _next) => {
         const failedOrderId = payload.payment?.entity?.order_id;
         if (failedOrderId) {
           await Order.findOneAndUpdate(
-            { 'payment.razorpayOrderId': failedOrderId },
-            { 'payment.status': 'failed' },
+            { 'payment.razorpayOrderId': failedOrderId, 'payment.status': { $ne: 'paid' } },
+            { $set: { 'payment.status': 'failed' } },
           );
         }
         break;
       }
 
       case 'order.paid': {
-        // Razorpay order was paid (alternative to payment.captured)
         const rzpOrderId = payload.order?.entity?.id;
         if (rzpOrderId) {
-          await Order.findOneAndUpdate(
-            { 'payment.razorpayOrderId': rzpOrderId },
-            { 'payment.status': 'paid', status: 'confirmed' },
-          );
+          const existing = await Order.findOne({ 'payment.razorpayOrderId': rzpOrderId });
+          if (existing) await finalizePaidOrder(existing._id);
+          else console.warn('Webhook order.paid for unknown order:', rzpOrderId);
         }
         break;
       }
 
       default:
-        // Unhandled event — log and acknowledge
         console.log(`Unhandled webhook event: ${event}`);
     }
 
-    // Always acknowledge receipt (200) to prevent Razorpay retries
     res.json({ success: true });
   } catch (error) {
     console.error('Webhook error:', error);
-    // Still return 200 to prevent retries
-    res.json({ success: true, error: error.message });
+    res.status(500).json({ success: false, message: 'Webhook processing failed' });
   }
 };
