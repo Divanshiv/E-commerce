@@ -61,7 +61,10 @@ export default function Checkout() {
       try {
         const { data } = await api.get('/payments/config');
         const allowed = (data.data.allowedMethods || []).filter(m => METHOD_CONFIG[m]);
-        setPaymentConfig({ ...data.data, allowedMethods: allowed.length ? allowed : DEFAULT_METHODS });
+        setPaymentConfig({
+          ...data.data,
+          allowedMethods: allowed.length ? allowed : DEFAULT_METHODS,
+        });
         setPaymentMethod(allowed[0] || DEFAULT_METHODS[0]);
       } catch {
         setPaymentConfig({ allowedMethods: DEFAULT_METHODS, codEnabled: true, razorpayKeyId: '' });
@@ -193,15 +196,23 @@ export default function Checkout() {
           <div className="lg:col-span-2 space-y-6">
             {/* Step Indicator */}
             <div className="flex items-center gap-4">
-              <div className={`flex items-center gap-2 ${step >= 1 ? 'text-red-600' : 'text-gray-400'}`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 1 ? 'bg-red-600 text-white' : 'bg-gray-200'}`}>
+              <div
+                className={`flex items-center gap-2 ${step >= 1 ? 'text-red-600' : 'text-gray-400'}`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 1 ? 'bg-red-600 text-white' : 'bg-gray-200'}`}
+                >
                   1
                 </div>
                 <span className="font-medium">Address</span>
               </div>
               <div className="flex-1 h-0.5 bg-gray-200" />
-              <div className={`flex items-center gap-2 ${step >= 2 ? 'text-red-600' : 'text-gray-400'}`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 2 ? 'bg-red-600 text-white' : 'bg-gray-200'}`}>
+              <div
+                className={`flex items-center gap-2 ${step >= 2 ? 'text-red-600' : 'text-gray-400'}`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 2 ? 'bg-red-600 text-white' : 'bg-gray-200'}`}
+                >
                   2
                 </div>
                 <span className="font-medium">Payment</span>
@@ -374,7 +385,9 @@ export default function Checkout() {
                     />
                     <div className="flex-1">
                       <p className="line-clamp-1">{item.product?.name}</p>
-                      <p className="text-gray-500">Qty: {item.quantity} | Size: {item.size}</p>
+                      <p className="text-gray-500">
+                        Qty: {item.quantity} | Size: {item.size}
+                      </p>
                     </div>
                     <p className="font-medium">{formatPrice(item.price * item.quantity)}</p>
                   </div>

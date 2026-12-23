@@ -4,7 +4,6 @@ import User from '../models/User.js';
 import {
   buildOrderForMethod,
   confirmOnlineOrder,
-  finalizePaidOrder,
   httpError,
 } from '../services/checkout.js';
 import { createOrderStatusNotification } from './notification.controller.js';

@@ -152,7 +152,11 @@ export const handleWebhook = async (req, res) => {
     const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
     const received = Buffer.from(String(req.headers['x-razorpay-signature'] || ''), 'hex');
     const expected = crypto.createHmac('sha256', secret).update(rawBody).digest();
-    if (!rawBody || received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+    if (
+      !rawBody ||
+      received.length !== expected.length ||
+      !crypto.timingSafeEqual(received, expected)
+    ) {
       return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
     }
 

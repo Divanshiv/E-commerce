@@ -24,9 +24,10 @@ const LEGACY_METHOD_MAP = {
 };
 
 export function normalizeAllowedMethods(config) {
-  const raw = Array.isArray(config.allowedMethods) && config.allowedMethods.length
-    ? config.allowedMethods
-    : ALL_METHODS;
+  const raw =
+    Array.isArray(config.allowedMethods) && config.allowedMethods.length
+      ? config.allowedMethods
+      : ALL_METHODS;
   const set = new Set();
   for (const key of raw) {
     const mapped = LEGACY_METHOD_MAP[key];
@@ -82,7 +83,9 @@ export async function validateStock(cartItems) {
     if (!sizeObj) {
       errors.push(`${product.name} — size "${item.size}" not available`);
     } else if (sizeObj.stock < item.quantity) {
-      errors.push(`${product.name} (${item.size}) - only ${sizeObj.stock} left, requested ${item.quantity}`);
+      errors.push(
+        `${product.name} (${item.size}) - only ${sizeObj.stock} left, requested ${item.quantity}`,
+      );
     }
   }
   if (errors.length > 0) {
@@ -249,7 +252,12 @@ export async function buildOrderForMethod({ user, address, method }) {
 /**
  * STEP 2 of checkout: verify Razorpay payment for an existing pending order and finalize it.
  */
-export async function confirmOnlineOrder({ order, razorpay_order_id, razorpay_payment_id, razorpay_signature }) {
+export async function confirmOnlineOrder({
+  order,
+  razorpay_order_id,
+  razorpay_payment_id,
+  razorpay_signature,
+}) {
   if (order.payment.method !== 'razorpay' || !order.payment.razorpayOrderId) {
     throw httpError('This order is not an online payment order');
   }
