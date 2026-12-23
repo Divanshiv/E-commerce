@@ -299,7 +299,9 @@ export const verifyPayment = async (req, res, next) => {
     await order.save();
 
     const completedOrder = await finalizePaidOrder(order._id);
-    res.json({ success: true, data: { order: completedOrder || order } });
+    // Webhook may have completed this order first; return the latest saved state.
+    const finalOrder = completedOrder || (await Order.findById(order._id));
+    res.json({ success: true, data: { order: finalOrder } });
   } catch (error) {
     next(error);
   }
