@@ -36,69 +36,12 @@ export const getOrder = async (req, res, next) => {
   }
 };
 
-// Create order
-export const createOrder = async (req, res, next) => {
-  try {
-    const { address, paymentMethod } = req.body;
-
-    // Get user's cart
-    const cart = await Cart.findOne({ userId: req.user._id }).populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Cart is empty' });
-    }
-
-    // Calculate totals
-    const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discount = cart.couponApplied?.discountAmount || 0;
-
-    // Shipping charges (free above ₹999)
-    const shippingCharges = subtotal - discount >= 999 ? 0 : 49;
-
-    const total = subtotal - discount + shippingCharges;
-
-    // Create order items with product details
-    const orderItems = cart.items.map(item => ({
-      product: item.product._id,
-      name: item.product.name,
-      image: item.product.images?.[0]?.url || '',
-      size: item.size,
-      quantity: item.quantity,
-      price: item.price,
-    }));
-
-    // Create order
-    const order = new Order({
-      user: req.user._id,
-      items: orderItems,
-      subtotal,
-      discount,
-      shippingCharges,
-      total,
-      couponApplied: cart.couponApplied?.code,
-      address,
-      payment: {
-        method: paymentMethod === 'cod' ? 'cod' : 'razorpay',
-        paymentMethod: paymentMethod === 'cod' ? null : paymentMethod || 'card',
-        status: 'pending',
-      },
-    });
-
-    await order.save();
-
-    // Trigger notification (non-blocking)
-    const orderUser = await User.findById(req.user._id);
-    createNewOrderNotification(order, orderUser);
-
-    // Clear cart
-    cart.items = [];
-    cart.couponApplied = null;
-    await cart.save();
-
-    res.status(201).json({ success: true, data: { order } });
-  } catch (error) {
-    next(error);
-  }
+// Disabled: unpaid orders must go through /api/payments/* (Razorpay/COD).
+export const createOrder = async (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    message: 'Direct order creation is disabled. Use the checkout payment endpoints.',
+  });
 };
 
 // Admin: Get all orders

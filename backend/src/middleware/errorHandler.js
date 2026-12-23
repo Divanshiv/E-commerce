@@ -42,10 +42,15 @@ export const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // Default error
-  res.status(err.statusCode || 500).json({
+  // Default error - never expose internal messages to clients in production
+  const status = err.statusCode || 500;
+  const safeMessage =
+    status >= 500 && process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : err.message || 'Internal server error';
+  res.status(status).json({
     success: false,
-    message: err.message || 'Internal server error',
+    message: safeMessage,
   });
 };
 

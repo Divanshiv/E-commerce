@@ -24,6 +24,9 @@ import { errorHandler } from './src/middleware/errorHandler.js';
 
 const app = express();
 
+// Vercel/Railway sit behind a reverse proxy - required for accurate rate limiting.
+app.set('trust proxy', 1);
+
 // Security middleware
 app.use(helmet());
 app.use(
@@ -37,11 +40,29 @@ app.use(
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1000, // limit each IP to 1000 requests per windowMs
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 app.use('/api/', limiter);
 
-// Body parser
-app.use(express.json({ limit: '10mb' }));
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication attempts. Please try again later.' },
+});
+app.use('/api/auth', authLimiter);
+
+// Body parser (captures raw JSON for Razorpay webhook signature verification)
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 
 // Logging
@@ -52,6 +73,16 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
+  next();
+});
+
+// Public catalog GETs are safe for short CDN caching (reduces origin/DB load).
+app.use(['/api/products', '/api/categories', '/api/brands'], (req, res, next) => {
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+  }
   next();
 });
 
@@ -68,19 +99,12 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/categories', categoryRoutes);
 
-// Health check
-const startTime = Date.now();
-app.get('/api/health', (req, res) => {
+// Minimal health check (no environment/runtime details exposed publicly)
+app.get('/api/health', (_req, res) => {
   const dbState = mongoose.connection.readyState;
-  const dbStatus = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
-  res.json({
+  res.status(dbState === 1 ? 200 : 503).json({
     status: dbState === 1 ? 'healthy' : 'degraded',
-    timestamp: new Date().toISOString(),
-    uptime: Math.floor((Date.now() - startTime) / 1000),
-    database: dbStatus[dbState] || 'unknown',
-    memory: process.memoryUsage(),
-    node: process.version,
-    environment: process.env.NODE_ENV || 'development',
+    database: dbState === 1 ? 'connected' : 'disconnected',
   });
 });
 
@@ -777,7 +801,11 @@ mongoose
   .connect(process.env.MONGODB_URI)
   .then(async () => {
     console.log('✅ MongoDB connected');
-    await autoSeed();
+    if (process.env.ENABLE_AUTO_SEED === 'true') {
+      await autoSeed();
+    } else {
+      console.log('🌱 Auto-seed disabled (set ENABLE_AUTO_SEED=true to enable locally).');
+    }
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
     });
